@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { IconArrowDown, IconArrowUp, IconCalendar, IconChartBar, IconCreditCard, IconRefresh, IconUsers } from '@tabler/icons-react';
+import { IconArrowUpRight, IconCalendar, IconUsers } from '@tabler/icons-react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiClient } from '@/lib/auth';
 import { downloadReportCsv, downloadReportPdf } from '@/lib/cooperative-report-export';
 
@@ -77,18 +78,24 @@ type EvaluationReport = {
 const money = (amount: number, currency: Currency) => new Intl.NumberFormat('fr-FR', {
   maximumFractionDigits: 2,
 }).format(amount) + (currency === 'USD' ? ' $US' : ' FC');
-const toneStyles: Record<string, string> = {
-  blue: 'bg-blue-50 text-blue-700',
-  amber: 'bg-amber-50 text-amber-700',
-  violet: 'bg-indigo-50 text-indigo-700',
-  green: 'bg-emerald-50 text-emerald-700',
-};
-
 function dateString(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+const reportPeriodPresets = [
+  { label: '30 jours', days: 30 },
+  { label: '90 jours', days: 90 },
+  { label: '12 mois', months: 12 },
+] as const;
+
+function getPresetRange(preset: (typeof reportPeriodPresets)[number], now = new Date()) {
+  const start = new Date(now);
+  if ('months' in preset) start.setMonth(start.getMonth() - preset.months + 1, 1);
+  else start.setDate(start.getDate() - preset.days + 1);
+  return { debut: dateString(start), fin: dateString(now) };
 }
 
 function initialFilters() {
@@ -112,6 +119,10 @@ function initialFilters() {
 
 export default function ReportsPage() {
   const [filters, setFilters] = useState(initialFilters);
+  const activePeriodPreset = useMemo(() => reportPeriodPresets.find((preset) => {
+    const range = getPresetRange(preset);
+    return filters.debut === range.debut && filters.fin === range.fin;
+  })?.label ?? null, [filters.debut, filters.fin]);
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -251,13 +262,6 @@ export default function ReportsPage() {
 
   const currentCurrency = filters.devise;
   const chartRows = report?.serie ?? [];
-  const maxValue = Math.max(1, ...chartRows.flatMap((point) => [point.depots[currentCurrency], point.creditsDecaisses[currentCurrency], point.remboursements[currentCurrency]]));
-  const pointsFor = (key: 'depots' | 'creditsDecaisses' | 'remboursements') => chartRows.map((point, index) => {
-    const x = chartRows.length < 2 ? 50 : (index / (chartRows.length - 1)) * 100;
-    const y = 92 - (point[key][currentCurrency] / maxValue) * 78;
-    return `${x},${y}`;
-  }).join(' ');
-
   const exportJournal = (format: 'csv' | 'pdf') => {
     if (!journal?.data.length) return;
     const headers = ['Période', 'Devise', 'Filtres', 'Page', 'Généré le', 'Date', 'Référence', 'Libellé', 'Compte', 'Section', 'Type', 'Statut', 'Débit', 'Crédit'];
@@ -342,91 +346,117 @@ export default function ReportsPage() {
     else void downloadReportPdf(`États comptables · ${filters.debut} au ${filters.fin} · ${scope}`, name, headers, rows);
   };
 
-  const cards = [
-    { key: 'depots', title: 'Dépôts des membres', value: report?.totaux.depots[currentCurrency] ?? 0, icon: IconArrowDown, tone: 'blue', href: '/operations/depots-cotisations', note: 'Épargne collectée' },
-    { key: 'retraits', title: 'Retraits effectués', value: report?.totaux.retraits[currentCurrency] ?? 0, icon: IconArrowUp, tone: 'amber', href: '/operations/retraits', note: 'Retraits complétés' },
-    { key: 'credits', title: 'Crédits décaissés', value: report?.totaux.creditsDecaisses[currentCurrency] ?? 0, icon: IconCreditCard, tone: 'violet', href: '/operations/credits', note: 'Montant accordé' },
-    { key: 'repayments', title: 'Remboursements', value: report?.totaux.remboursements[currentCurrency] ?? 0, icon: IconRefresh, tone: 'green', href: '/operations/remboursements', note: 'Paiements valides' },
+  const chartData = chartRows.map((point) => ({
+    date: new Intl.DateTimeFormat('fr-FR', { month: 'short', day: filters.granularite === 'jour' ? 'numeric' : undefined })
+      .format(new Date(`${point.date}T00:00:00`)).replace('.', ''),
+    depots: point.depots[currentCurrency],
+    retraits: point.retraits[currentCurrency],
+    credits: point.creditsDecaisses[currentCurrency],
+    remboursements: point.remboursements[currentCurrency],
+  }));
+  const summaryMetrics = [
+    { key: 'retraits', title: 'Retraits', value: report?.totaux.retraits[currentCurrency] ?? 0, href: '/operations/retraits' },
+    { key: 'credits', title: 'Crédits décaissés', value: report?.totaux.creditsDecaisses[currentCurrency] ?? 0, href: '/operations/credits' },
+    { key: 'repayments', title: 'Remboursements', value: report?.totaux.remboursements[currentCurrency] ?? 0, href: '/operations/remboursements' },
   ];
 
   return (
-    <main className="mx-auto min-w-0 w-full max-w-[1440px] space-y-5 px-4 py-5 md:space-y-6 md:px-8 md:py-8">
-      <header className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <main className="mx-auto min-w-0 w-full max-w-[1440px] space-y-5 px-4 py-5 text-slate-900 md:space-y-6 md:px-8 md:py-8">
+      <header className="min-w-0 space-y-4">
         <div className="min-w-0">
-          <p className="mb-2 text-sm text-slate-500">Administration / Rapports</p>
           <h1 className="text-[1.7rem] font-semibold tracking-tight text-slate-900 sm:text-3xl">Rapports d’activité</h1>
-          <p className="mt-1 max-w-[65ch] text-sm text-slate-600">Consultez l’activité réelle de la coopérative sur la période choisie.</p>
+          <p className="mt-1.5 max-w-[48ch] text-sm leading-5 text-slate-600">Suivez les mouvements et repérez ce qui demande votre attention.</p>
         </div>
-        <div className="grid w-full min-w-0 grid-cols-2 items-end gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex sm:flex-wrap sm:gap-3 lg:w-auto">
-          <div className="col-span-2 flex h-11 min-w-0 items-center justify-between gap-1 rounded-lg bg-slate-100 p-1 sm:col-span-auto sm:justify-start" aria-label="Périodes prédéfinies">
-            {[{ label: '30 j', days: 30 }, { label: '90 j', days: 90 }, { label: '12 mois', days: 365 }].map((preset) => <button key={preset.label} type="button" onClick={() => {
-              const end = new Date();
-              const start = new Date(end);
-              start.setDate(start.getDate() - preset.days + 1);
-              setFilters((current) => ({ ...current, debut: dateString(start), fin: dateString(end), granularite: preset.days <= 30 ? 'jour' : preset.days <= 90 ? 'semaine' : 'mois' }));
-            }} className="min-h-9 flex-1 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-white hover:text-blue-700 sm:flex-none sm:px-2.5">{preset.label}</button>)}
+        <section aria-label="Filtres du rapport" className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-3 rounded-xl border border-[#e4e1d9] bg-white p-3 sm:gap-x-4 sm:p-4">
+          <div className="flex min-w-[248px] flex-[0_1_248px] flex-col gap-1.5" aria-label="Période">
+            <span className="text-xs font-medium text-slate-600">Période</span>
+            <div className="flex min-h-11 min-w-0 items-center rounded-lg bg-[#f1f0eb] p-1" aria-label="Périodes prédéfinies">
+              {reportPeriodPresets.map((preset) => {
+                const isActive = activePeriodPreset === preset.label;
+                return <button key={preset.label} type="button" aria-pressed={isActive} onClick={() => {
+                  const range = getPresetRange(preset);
+                  setFilters((current) => ({ ...current, ...range, granularite: 'months' in preset ? 'mois' : preset.days <= 30 ? 'jour' : 'semaine' }));
+                }} className={`min-h-9 min-w-0 flex-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d] sm:px-2.5 sm:text-sm ${isActive ? 'bg-white font-semibold text-[#176b4d] shadow-sm ring-1 ring-inset ring-slate-200' : 'font-medium text-slate-700 hover:bg-white/70'}`}>{preset.label}</button>;
+              })}
+            </div>
           </div>
-          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">Du
-            <input type="date" value={filters.debut} max={filters.fin} onChange={(event) => setFilters((current) => ({ ...current, debut: event.target.value }))} className="h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-200 px-2 text-sm text-slate-900 sm:px-3" />
+          <label className="flex min-w-[145px] flex-[0_1_152px] flex-col gap-1.5 text-xs font-medium text-slate-600">Du
+            <input type="date" value={filters.debut} max={filters.fin} onChange={(event) => setFilters((current) => ({ ...current, debut: event.target.value }))} className="h-11 w-full min-w-0 rounded-lg border border-[#d9d5cb] bg-white px-2.5 text-sm font-normal text-slate-900 focus:border-[#176b4d] focus:outline-none focus:ring-2 focus:ring-[#176b4d]/15" />
           </label>
-          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">Au
-            <input type="date" value={filters.fin} min={filters.debut} onChange={(event) => setFilters((current) => ({ ...current, fin: event.target.value }))} className="h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-200 px-2 text-sm text-slate-900 sm:px-3" />
+          <label className="flex min-w-[145px] flex-[0_1_152px] flex-col gap-1.5 text-xs font-medium text-slate-600">Au
+            <input type="date" value={filters.fin} min={filters.debut} onChange={(event) => setFilters((current) => ({ ...current, fin: event.target.value }))} className="h-11 w-full min-w-0 rounded-lg border border-[#d9d5cb] bg-white px-2.5 text-sm font-normal text-slate-900 focus:border-[#176b4d] focus:outline-none focus:ring-2 focus:ring-[#176b4d]/15" />
           </label>
-          <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">Granularité
-            <select value={filters.granularite} onChange={(event) => setFilters((current) => ({ ...current, granularite: event.target.value as Granularity }))} className="h-11 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-900 sm:px-3">
+          <label className="flex min-w-[128px] flex-[0_1_128px] flex-col gap-1.5 text-xs font-medium text-slate-600">Granularité
+            <select value={filters.granularite} onChange={(event) => setFilters((current) => ({ ...current, granularite: event.target.value as Granularity }))} className="h-11 w-full min-w-0 rounded-lg border border-[#d9d5cb] bg-white px-2.5 text-sm text-slate-900 focus:border-[#176b4d] focus:outline-none focus:ring-2 focus:ring-[#176b4d]/15">
               <option value="jour">Par jour</option><option value="semaine">Par semaine</option><option value="mois">Par mois</option>
             </select>
           </label>
-          <div className="flex h-11 min-w-0 items-center justify-center rounded-lg bg-slate-100 p-1" aria-label="Devise affichée">
-            {(['USD', 'FC'] as Currency[]).map((currency) => <button key={currency} type="button" onClick={() => setFilters((current) => ({ ...current, devise: currency }))} className={`min-h-9 flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${currentCurrency === currency ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}>{currency}</button>)}
+          <div className="ml-auto flex min-w-[124px] flex-none flex-col gap-1.5" aria-label="Devise">
+            <span className="text-xs font-medium text-slate-600">Devise</span>
+            <div className="flex min-h-11 items-center rounded-lg bg-[#f1f0eb] p-1" aria-label="Devise affichée">
+              {(['USD', 'FC'] as Currency[]).map((currency) => <button key={currency} type="button" aria-pressed={currentCurrency === currency} onClick={() => setFilters((current) => ({ ...current, devise: currency }))} className={`min-h-9 flex-1 rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d] ${currentCurrency === currency ? 'bg-[#176b4d] font-semibold text-white shadow-sm' : 'font-medium text-slate-700 hover:bg-white/70'}`}>{currency}</button>)}
+            </div>
           </div>
-        </div>
+        </section>
       </header>
 
       {error && <div role="alert" className="flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><span>{error}</span><button type="button" onClick={() => void loadReport()} className="shrink-0 font-semibold underline">Réessayer</button></div>}
 
       <nav className="flex min-w-0 max-w-full gap-1 overflow-x-auto overscroll-x-contain border-b border-slate-200 [scrollbar-width:thin]" aria-label="Sections des rapports">
-        {([{ id: 'synthese', label: 'Synthèse' }, { id: 'journal', label: 'Journal comptable' }, { id: 'caisse', label: 'Trésorerie / caisses' }, { id: 'epargne', label: 'Épargne & DAT' }, { id: 'credits', label: 'Portefeuille crédits' }, { id: 'comptabilite', label: 'États comptables' }, { id: 'evaluation', label: 'Évaluation' }] as const).map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${activeTab === tab.id ? 'border-blue-700 text-blue-800' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{tab.label}</button>)}
+        {([{ id: 'synthese', label: 'Synthèse' }, { id: 'journal', label: 'Journal comptable' }, { id: 'caisse', label: 'Trésorerie / caisses' }, { id: 'epargne', label: 'Épargne & DAT' }, { id: 'credits', label: 'Portefeuille crédits' }, { id: 'comptabilite', label: 'États comptables' }, { id: 'evaluation', label: 'Évaluation' }] as const).map((tab) => <button key={tab.id} type="button" aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => setActiveTab(tab.id)} className={`min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-transparent px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d] ${activeTab === tab.id ? 'bg-[#edf4ef] text-[#176b4d]' : 'text-slate-500 hover:bg-white hover:text-slate-800'}`}>{tab.label}</button>)}
       </nav>
 
       {activeTab === 'synthese' ? <>
 
-      <section aria-label="Indicateurs de la période" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return <Link key={card.key} href={card.href} className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
-            <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium text-slate-600">{card.title}</span><span className={`rounded-xl p-2 ${toneStyles[card.tone]}`}><Icon size={20} stroke={1.8} /></span></div>
-            {loading ? <div className="mt-5 h-8 w-36 animate-pulse rounded bg-slate-100" /> : <p className="mt-5 text-2xl font-semibold tracking-tight text-slate-900">{money(card.value, currentCurrency)}</p>}
-            <p className="mt-2 text-xs text-slate-500">{card.note} <span aria-hidden="true" className="float-right text-blue-700 opacity-0 transition group-hover:opacity-100">Ouvrir →</span></p>
-          </Link>;
-        })}
+      <section aria-label="Indicateurs de la période" className="grid overflow-hidden rounded-xl border border-slate-200 bg-white md:grid-cols-[minmax(220px,0.9fr)_minmax(0,2.1fr)]">
+        <Link href="/operations/depots-cotisations" className="group flex min-h-36 flex-col justify-between bg-[#f1f6f2] p-5 transition-colors hover:bg-[#eaf2ec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#176b4d] sm:p-6">
+          <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium text-[#325a48]">Épargne déposée par les membres</span><IconArrowUpRight size={18} stroke={1.7} aria-hidden="true" className="text-[#176b4d]" /></div>
+          {loading ? <div className="mt-5 h-9 w-40 animate-pulse rounded bg-white/80" /> : <p className="mt-4 text-3xl font-semibold tracking-tight tabular-nums text-slate-950">{money(report?.totaux.depots[currentCurrency] ?? 0, currentCurrency)}</p>}
+          <p className="mt-2 text-xs text-[#496b59]">Total enregistré sur la période <span className="sr-only">. Ouvrir les dépôts</span></p>
+        </Link>
+        <div className="grid divide-y divide-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {summaryMetrics.map((metric) => <Link key={metric.key} href={metric.href} className="group flex min-h-28 flex-col justify-between p-4 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#176b4d] sm:p-5">
+            <span className="text-sm text-slate-600">{metric.title}</span>
+            {loading ? <div className="mt-4 h-7 w-28 animate-pulse rounded bg-slate-100" /> : <span className="mt-4 text-xl font-semibold tabular-nums text-slate-900">{money(metric.value, currentCurrency)}</span>}
+            <span className="mt-2 text-xs text-slate-500 group-hover:text-[#176b4d]">Voir le détail <span aria-hidden="true">→</span></span>
+          </Link>)}
+        </div>
       </section>
 
-      <section className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(260px,0.75fr)]">
-        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 md:p-6">
-          <div className="flex min-w-0 flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-1"><h2 className="font-semibold text-slate-900">Évolution de l’activité</h2><p className="mt-1 text-sm leading-5 text-slate-500">Dépôts, crédits décaissés et remboursements · {currentCurrency}</p></div><span className="shrink-0 rounded-lg bg-slate-50 p-2 text-slate-500"><IconChartBar size={20} /></span></div>
-          {loading ? <div className="mt-6 h-64 animate-pulse rounded-xl bg-slate-50" /> : chartRows.length ? <div className="mt-5 min-w-0 overflow-hidden">
-            <div className="flex h-56 min-w-0 items-stretch gap-2 sm:h-64 sm:gap-3">
-              <div className="flex shrink-0 flex-col justify-between pb-5 text-[10px] text-slate-500 sm:text-[11px]"><span>{money(maxValue, currentCurrency)}</span><span>{money(maxValue / 2, currentCurrency)}</span><span>0</span></div>
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full min-w-0 flex-1 overflow-hidden" role="img" aria-label={`Tendance en ${currentCurrency}`}>
-                {[14, 53, 92].map((y) => <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="#e8edf3" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />)}
-                <polyline points={pointsFor('depots')} fill="none" stroke="#1769aa" strokeWidth="2.4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
-                <polyline points={pointsFor('creditsDecaisses')} fill="none" stroke="#a5b1bf" strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
-                <polyline points={pointsFor('remboursements')} fill="none" stroke="#15805d" strokeWidth="2.2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
-              </svg>
-            </div>
-            <div className="mt-2 flex min-w-0 justify-between gap-1 pl-10 text-[10px] text-slate-500 sm:pl-12 sm:text-[11px]">{chartRows.length <= 8 ? chartRows.map((point) => <span key={point.date} className="min-w-0 truncate">{new Intl.DateTimeFormat('fr-FR', { month: 'short', day: filters.granularite === 'jour' ? 'numeric' : undefined }).format(new Date(`${point.date}T00:00:00`))}</span>) : <><span>{chartRows[0].date}</span><span>{chartRows[Math.floor(chartRows.length / 2)].date}</span><span>{chartRows.at(-1)?.date}</span></>}</div>
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600"><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#1769aa]" />Dépôts</span><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-slate-400" />Crédits décaissés</span><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#15805d]" />Remboursements</span></div>
-          </div> : <div className="mt-6 flex h-64 flex-col items-center justify-center rounded-xl bg-slate-50 text-center"><IconCalendar size={24} className="text-slate-400" /><p className="mt-3 font-medium text-slate-700">Aucune opération sur cette période</p><p className="mt-1 text-sm text-slate-500">Essayez une période plus large.</p></div>}
-        </div>
-        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 md:p-6">
-          <h2 className="font-semibold text-slate-900">Membres inscrits</h2><p className="mt-1 text-sm text-slate-500">Adhésions sur la période</p>
-          {loading ? <div className="mt-6 h-24 animate-pulse rounded-xl bg-slate-50" /> : <><div className="mt-6 flex items-center gap-4"><span className="rounded-xl bg-blue-50 p-3 text-blue-700"><IconUsers size={24} /></span><strong className="text-3xl font-semibold text-slate-900">{report?.totaux.adhesions ?? 0}</strong></div><p className="mt-4 text-sm text-slate-500">Nouvelles adhésions enregistrées selon leur date d’inscription.</p><div className="mt-6 border-t border-slate-100 pt-4"><Link href="/membres" className="text-sm font-medium text-blue-700 hover:underline">Consulter les membres →</Link></div></>}
-        </div>
+      <section className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(260px,0.75fr)]">
+        <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div><h2 className="text-base font-semibold text-slate-900">Mouvements sur la période</h2><p className="mt-1 text-sm text-slate-500">Évolution des dépôts, crédits décaissés et remboursements · {currentCurrency}</p></div>
+            <p className="rounded-md bg-[#f1f6f2] px-2.5 py-1.5 text-xs font-medium text-[#325a48]">{new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(`${filters.debut}T00:00:00`))} – {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(`${filters.fin}T00:00:00`))}</p>
+          </header>
+          {loading ? <div className="mt-6 h-[280px] animate-pulse rounded-lg bg-slate-50" aria-label="Chargement du graphique" /> : chartRows.length ? <div className="mt-5 h-[280px] min-w-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={chartData} margin={{ top: 12, right: 12, bottom: 2, left: 4 }}>
+                <CartesianGrid vertical={false} stroke="#e7ece8" strokeDasharray="3 4" />
+                <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#64756b', fontSize: 11 }} minTickGap={22} />
+                <YAxis axisLine={false} tickLine={false} width={56} tick={{ fill: '#64756b', fontSize: 11 }} tickFormatter={(value: number) => new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(value)} />
+                <Tooltip formatter={(value) => money(Number(value ?? 0), currentCurrency)} contentStyle={{ border: '1px solid #dce5de', borderRadius: 10, boxShadow: '0 8px 24px rgba(21, 37, 27, 0.10)', fontSize: 12 }} labelStyle={{ color: '#33483b', fontWeight: 600 }} />
+                <Line name="Dépôts" dataKey="depots" type="monotone" stroke="#176b4d" strokeWidth={2.5} dot={false} activeDot={{ r: 4, fill: '#176b4d', stroke: '#fff', strokeWidth: 2 }} />
+                <Line name="Crédits décaissés" dataKey="credits" type="monotone" stroke="#9aa69e" strokeWidth={1.75} strokeDasharray="5 4" dot={false} activeDot={{ r: 4 }} />
+                <Line name="Remboursements" dataKey="remboursements" type="monotone" stroke="#c28a2c" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: '#c28a2c', stroke: '#fff', strokeWidth: 2 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div> : <div className="mt-6 flex min-h-[280px] flex-col items-center justify-center rounded-lg bg-[#f7f9f7] px-5 text-center"><IconCalendar size={22} stroke={1.6} className="text-slate-400" /><p className="mt-3 font-medium text-slate-700">Aucun mouvement sur cette période</p><p className="mt-1 max-w-sm text-sm text-slate-500">Élargissez les dates pour consulter les opérations enregistrées.</p></div>}
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600"><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#176b4d]" />Dépôts</span><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#9aa69e]" />Crédits décaissés</span><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#c28a2c]" />Remboursements</span></div>
+        </article>
+        <aside className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div><h2 className="text-base font-semibold text-slate-900">Adhésions</h2><p className="mt-1 text-sm text-slate-500">Nouveaux membres sur la période</p></div>
+          {loading ? <div className="mt-6 h-12 w-24 animate-pulse rounded bg-slate-100" /> : <div className="mt-6 flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#f1f6f2] text-[#176b4d]"><IconUsers size={20} stroke={1.7} /></span><strong className="text-3xl font-semibold tabular-nums text-slate-950">{report?.totaux.adhesions ?? 0}</strong></div>}
+          <Link href="/membres" className="mt-5 text-sm font-medium text-[#176b4d] underline decoration-[#176b4d]/30 underline-offset-4 hover:decoration-[#176b4d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d]">Consulter les membres <span aria-hidden="true">→</span></Link>
+          <div className="mt-auto border-t border-slate-200 pt-5">
+            <p className="text-sm leading-5 text-slate-600">Les dépôts restent l’épargne des membres, pas un revenu de la coopérative.</p>
+            <button type="button" onClick={() => setActiveTab('comptabilite')} className="mt-3 text-sm font-medium text-[#176b4d] underline decoration-[#176b4d]/30 underline-offset-4 hover:decoration-[#176b4d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d]">Voir les états comptables <span aria-hidden="true">→</span></button>
+          </div>
+        </aside>
       </section>
 
       {!loading && !error && report && !hasActivity && <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">Aucune activité financière ou nouvelle adhésion n’a été enregistrée pour ces dates.</p>}
-      <p className="text-xs text-slate-500">Les montants FC et USD sont consultés séparément. Les remboursements supprimés et retraits annulés ou échoués sont exclus. Les dépôts des membres représentent leur épargne, pas un revenu de la coopérative.</p>
+      <p className="text-xs leading-5 text-slate-500">Les montants FC et USD sont consultés séparément. Les remboursements supprimés et retraits annulés ou échoués sont exclus.</p>
       </> : activeTab === 'journal' ? <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-200 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold text-slate-900">Journal des écritures</h2><p className="mt-1 text-sm text-slate-500">Détail des écritures comptabilisées. Les annulations restent visibles pour audit.</p></div><div className="flex gap-2"><button type="button" disabled={!journal?.data.length || journalLoading} onClick={() => exportJournal('csv')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-40">CSV · page</button><button type="button" disabled={!journal?.data.length || journalLoading} onClick={() => exportJournal('pdf')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-40">PDF · page</button></div></div>
