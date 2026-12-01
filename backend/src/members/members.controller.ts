@@ -117,6 +117,22 @@ export class MembersController {
     return this.membersService.search(search ?? '', l);
   }
 
+  // Route spécifique avant `:id/transactions` : sinon "me" est interprété
+  // comme un identifiant et la route admin renvoie un 403 aux membres.
+  @Roles('member')
+  @Get('me/transactions')
+  async getOwnTransactions(
+    @Req() req: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const pageNumber = Math.max(1, Number.parseInt(page ?? '1', 10) || 1);
+    const size = Math.min(100, Math.max(1, Number.parseInt(pageSize ?? '50', 10) || 50));
+    return this.membersService.getMemberTransactions(
+      req.user!.accountNumber!, pageNumber, size,
+    );
+  }
+
   @Get(':id/transactions')
   async getMemberTransactions(
     @Param('id', ParseIntPipe) id: number,
@@ -169,22 +185,6 @@ export class MembersController {
   @Get('by-numero/:numero')
   async findByNumero(@Param('numero') numero: string) {
     return this.membersService.findByNumero(numero);
-  }
-
-  // Accessible aux membres, mais uniquement pour leurs propres données
-  // (ownership vérifié ci-dessous : identifier = id ou numeroCompte du JWT)
-  @Roles('member')
-  @Get('me/transactions')
-  async getOwnTransactions(
-    @Req() req: AuthenticatedRequest,
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-  ) {
-    const pageNumber = Math.max(1, Number.parseInt(page ?? '1', 10) || 1);
-    const size = Math.min(100, Math.max(1, Number.parseInt(pageSize ?? '50', 10) || 50));
-    return this.membersService.getMemberTransactions(
-      req.user!.accountNumber!, pageNumber, size,
-    );
   }
 
   @Roles('member')
