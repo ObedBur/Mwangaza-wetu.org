@@ -9,7 +9,6 @@ import {
   IconUsers,
   IconFingerprint,
 } from '@tabler/icons-react';
-import { CooperativeBreadcrumb } from '@/components/cooperative/CooperativePrimitives';
 import {
   Dialog,
   DialogContent,
@@ -246,7 +245,6 @@ function AgentsManagementPage() {
     <div className="coop-agents-page">
       <div className="coop-page-heading">
         <div>
-          <CooperativeBreadcrumb section="Administration" current="Agents" />
           <h1>Gestion des agents</h1>
           <p>Ajoutez les agents de guichet, mettez à jour leurs accès et suivez leur statut.</p>
         </div>

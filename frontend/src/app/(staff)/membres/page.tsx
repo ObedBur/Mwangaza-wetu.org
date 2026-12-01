@@ -18,7 +18,6 @@ import { ExcelFileIcon, PdfFileIcon } from "@/components/cooperative/ExportForma
 import { CooperativePagination } from "@/components/cooperative/CooperativePagination";
 import {
   AccountPills,
-  CooperativeBreadcrumb,
   CooperativeStatCard,
   CooperativeStatus,
   formatCurrency,
@@ -338,10 +337,6 @@ function MembersContent() {
     <>
       <div className="coop-page-heading coop-members-heading">
         <div>
-          <CooperativeBreadcrumb
-            section={t.membersTitle}
-            current={t.membersTitle}
-          />
           <h1>{t.membersTitle}</h1>
           <p>{t.membersDescription}</p>
         </div>

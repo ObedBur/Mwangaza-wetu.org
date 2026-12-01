@@ -20,7 +20,6 @@ import { use, useEffect, useMemo, useRef, useState } from "react";
 
 import { CooperativeDataState } from "@/components/cooperative/CooperativeDataState";
 import {
-  CooperativeBreadcrumb,
   CooperativeStatCard,
   CooperativeStatus,
   formatCurrency,
@@ -338,10 +337,6 @@ export default function SavingsAccountRoute({
     >
       <div className="coop-page-heading">
         <div>
-          <CooperativeBreadcrumb
-            section={t.breadcrumbSavings}
-            current={config.shortLabel}
-          />
           <div className="coop-account-title-row">
             <span className="coop-account-title-icon">
               <AccountIcon aria-hidden="true" />
