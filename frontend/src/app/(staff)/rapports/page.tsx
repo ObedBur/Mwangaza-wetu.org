@@ -354,6 +354,20 @@ export default function ReportsPage() {
     credits: point.creditsDecaisses[currentCurrency],
     remboursements: point.remboursements[currentCurrency],
   }));
+  const adhesionsCount = report?.totaux.adhesions ?? 0;
+  const adhesionBuckets = chartRows
+    .filter((point) => point.adhesions > 0)
+    .slice(-3)
+    .map((point) => ({
+      date: new Intl.DateTimeFormat('fr-FR', {
+        month: 'short',
+        day: filters.granularite !== 'mois' ? 'numeric' : undefined,
+        year: filters.granularite === 'mois' ? 'numeric' : undefined,
+      })
+        .format(new Date(`${point.date}T00:00:00`))
+        .replace('.', ''),
+      count: point.adhesions,
+    }));
   const summaryMetrics = [
     { key: 'retraits', title: 'Retraits', value: report?.totaux.retraits[currentCurrency] ?? 0, href: '/operations/retraits' },
     { key: 'credits', title: 'Crédits décaissés', value: report?.totaux.creditsDecaisses[currentCurrency] ?? 0, href: '/operations/credits' },
@@ -444,13 +458,55 @@ export default function ReportsPage() {
           </div> : <div className="mt-6 flex min-h-[280px] flex-col items-center justify-center rounded-lg bg-[#f7f9f7] px-5 text-center"><IconCalendar size={22} stroke={1.6} className="text-slate-400" /><p className="mt-3 font-medium text-slate-700">Aucun mouvement sur cette période</p><p className="mt-1 max-w-sm text-sm text-slate-500">Élargissez les dates pour consulter les opérations enregistrées.</p></div>}
           <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600"><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#176b4d]" />Dépôts</span><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#9aa69e]" />Crédits décaissés</span><span><i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#c28a2c]" />Remboursements</span></div>
         </article>
-        <aside className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <div><h2 className="text-base font-semibold text-slate-900">Adhésions</h2><p className="mt-1 text-sm text-slate-500">Nouveaux membres sur la période</p></div>
-          {loading ? <div className="mt-6 h-12 w-24 animate-pulse rounded bg-slate-100" /> : <div className="mt-6 flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#f1f6f2] text-[#176b4d]"><IconUsers size={20} stroke={1.7} /></span><strong className="text-3xl font-semibold tabular-nums text-slate-950">{report?.totaux.adhesions ?? 0}</strong></div>}
-          <Link href="/membres" className="mt-5 text-sm font-medium text-[#176b4d] underline decoration-[#176b4d]/30 underline-offset-4 hover:decoration-[#176b4d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d]">Consulter les membres <span aria-hidden="true">→</span></Link>
-          <div className="mt-auto border-t border-slate-200 pt-5">
-            <p className="text-sm leading-5 text-slate-600">Les dépôts restent l’épargne des membres, pas un revenu de la coopérative.</p>
-            <button type="button" onClick={() => setActiveTab('comptabilite')} className="mt-3 text-sm font-medium text-[#176b4d] underline decoration-[#176b4d]/30 underline-offset-4 hover:decoration-[#176b4d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d]">Voir les états comptables <span aria-hidden="true">→</span></button>
+        <aside className="flex min-w-0 flex-col gap-4">
+          <div className="flex flex-1 flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Adhésions</h2>
+                  <p className="mt-1 text-sm text-slate-500">Nouveaux membres sur la période</p>
+                </div>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#f1f6f2] text-[#176b4d]">
+                  <IconUsers size={20} stroke={1.7} aria-hidden="true" />
+                </span>
+              </div>
+              {loading ? (
+                <div className="mt-5 h-24 animate-pulse rounded-lg bg-slate-100" />
+              ) : (
+                <div className="mt-5 rounded-lg bg-[#f1f6f2] p-4">
+                  <div className="flex items-baseline gap-2">
+                    <strong className="text-3xl font-semibold tracking-tight tabular-nums text-slate-950">
+                      {new Intl.NumberFormat('fr-FR').format(adhesionsCount)}
+                    </strong>
+                    <span className="text-sm font-medium text-[#325a48]">
+                      {adhesionsCount === 1 ? 'nouveau membre' : 'nouveaux membres'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs text-[#496b59]">Hors comptes collectifs et système</p>
+                  {adhesionBuckets.length > 0 && (
+                    <ul className="mt-3 space-y-1.5 border-t border-[#dce6df] pt-3 text-xs text-[#325a48]">
+                      {adhesionBuckets.map((bucket) => (
+                        <li key={bucket.date} className="flex items-center justify-between gap-2">
+                          <span className="capitalize">{bucket.date}</span>
+                          <span className="font-semibold tabular-nums">
+                            {bucket.count} {bucket.count === 1 ? 'adhésion' : 'adhésions'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+            <Link href="/membres" className="mt-5 inline-flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-[#176b4d] transition-colors hover:border-[#176b4d]/40 hover:bg-[#f1f6f2]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d]">
+              <span>Consulter les membres</span>
+              <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-[#f7f9f7] p-5">
+            <h3 className="text-sm font-semibold text-slate-900">Repère comptable</h3>
+            <p className="mt-1.5 text-sm leading-5 text-slate-600">Les dépôts restent l’épargne des membres, pas un revenu de la coopérative.</p>
+            <button type="button" onClick={() => setActiveTab('comptabilite')} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[#176b4d] underline decoration-[#176b4d]/30 underline-offset-4 hover:decoration-[#176b4d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176b4d]">Voir les états comptables <span aria-hidden="true">→</span></button>
           </div>
         </aside>
       </section>

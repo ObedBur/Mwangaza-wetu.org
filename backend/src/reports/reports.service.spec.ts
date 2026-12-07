@@ -52,6 +52,30 @@ describe('ReportsService', () => {
     });
   });
 
+  it('excludes system and collective accounts when counting adhesions in getSynthese', async () => {
+    const queryRaw = jest.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ bucket: new Date('2026-11-01T00:00:00.000Z'), count: BigInt(3) }]);
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [ReportsService, { provide: PrismaService, useValue: { $queryRaw: queryRaw } }],
+    }).compile();
+    const reportsService = module.get<ReportsService>(ReportsService);
+
+    const result = await reportsService.getSynthese({ debut: '2026-01-01', fin: '2026-12-06', granularite: 'mois' });
+
+    expect(result.totaux.adhesions).toBe(3);
+    const membersSql = queryRaw.mock.calls[4][0].strings.join(' ');
+    expect(membersSql).toContain("type_compte <> 'SYSTEME'");
+    expect(membersSql).toContain("numero_compte NOT LIKE '%SECTION-0000%'");
+    expect(membersSql).toContain("numero_compte NOT LIKE '%CREDITS%'");
+    expect(membersSql).toContain("numero_compte NOT LIKE '%REVENUS%'");
+    expect(membersSql).toContain("numero_compte NOT LIKE '%TRESORERIE%'");
+    expect(membersSql).toContain("telephone NOT LIKE 'SYS-%'");
+  });
+
   it('rejects an inverted evaluation period', async () => {
     await expect(service.getEvaluation({ debut: '2026-02-01', fin: '2026-01-31' })).rejects.toThrow(
       'La date de fin doit être égale ou postérieure à la date de début.',

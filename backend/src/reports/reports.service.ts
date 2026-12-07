@@ -65,7 +65,7 @@ export class ReportsService {
       this.prisma.$queryRaw<AmountRow[]>(Prisma.sql`SELECT ${bucket(Prisma.raw('date_operation'))} AS bucket, devise::text AS devise, SUM(montant) AS total FROM retraits WHERE ${range(Prisma.raw('date_operation'))} AND statut = 'COMPLETED' AND annule_le IS NULL GROUP BY 1, 2`),
       this.prisma.$queryRaw<AmountRow[]>(Prisma.sql`SELECT ${bucket(Prisma.raw('date_debut'))} AS bucket, devise::text AS devise, SUM(montant) AS total FROM credits WHERE ${range(Prisma.raw('date_debut'))} GROUP BY 1, 2`),
       this.prisma.$queryRaw<AmountRow[]>(Prisma.sql`SELECT ${bucket(Prisma.raw('date_remboursement'))} AS bucket, devise::text AS devise, SUM(montant) AS total FROM remboursements WHERE ${range(Prisma.raw('date_remboursement'))} AND deleted_at IS NULL GROUP BY 1, 2`),
-      this.prisma.$queryRaw<MemberRow[]>(Prisma.sql`SELECT ${bucket(Prisma.raw('date_adhesion'))} AS bucket, COUNT(*)::bigint AS count FROM membres WHERE ${range(Prisma.raw('date_adhesion'))} GROUP BY 1`),
+      this.prisma.$queryRaw<MemberRow[]>(Prisma.sql`SELECT ${bucket(Prisma.raw('date_adhesion'))} AS bucket, COUNT(*)::bigint AS count FROM membres WHERE ${range(Prisma.raw('date_adhesion'))} AND type_compte <> 'SYSTEME' AND numero_compte NOT LIKE '%SECTION-0000%' AND numero_compte NOT LIKE '%CREDITS%' AND numero_compte NOT LIKE '%REVENUS%' AND numero_compte NOT LIKE '%TRESORERIE%' AND telephone NOT LIKE 'SYS-%' GROUP BY 1`),
     ]);
 
     const amount = (value: AmountRow['total']) => Number(value ?? 0);
